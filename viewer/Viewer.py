@@ -196,7 +196,7 @@ def toggleOverpaint():
 def updateAnimation(reset=False):
     global show_animation_mask, pixels_per_frame, animation_done
     if reset:
-        show_animation_mask = np.full_like(img, True, shape=(img.shape[:2]), dtype=np.bool8)
+        show_animation_mask = np.full_like(img, True, shape=(img.shape[:2]), dtype=np.bool_)
         pixels_per_frame = 0
         animation_done = True
         return
@@ -557,7 +557,7 @@ if __name__ == "__main__":
 
     animation_done = True
     changeSize()
-    show_animation_mask = np.full_like(img, True, shape=(img.shape[:2]), dtype=np.bool8)
+    show_animation_mask = np.full_like(img, True, shape=(img.shape[:2]), dtype=np.bool_)
     pixels_per_frame = 0
     title = "Beaconcha.in Graffitiwall (" + cfg['network'] + ")"
     layers = np.full_like(img, -1, shape=(img.shape[:2]), dtype=np.int8)
