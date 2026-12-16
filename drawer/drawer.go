@@ -526,7 +526,7 @@ func getRandomPixel() DrawerPixel {
 		for i := 0; i < nextSetIndex; i++ {
 			energy := color2Energy(todoPixels.Data[i].Color)
 			weight := 195075 + 1 - energy
-			choices = append(choices, randutil.Choice{int(weight), todoPixels.Data[i]})
+			choices = append(choices, randutil.Choice{Weight: int(weight), Item: todoPixels.Data[i]})
 		}
 
 		wpixel, err := randutil.WeightedChoice(choices)

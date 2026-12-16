@@ -30,8 +30,8 @@ jobs:
       - name: OS darwin
         if: matrix.goos == 'darwin'
         run: echo "OS_NAME=macOS" >> $GITHUB_ENV
-      - uses: actions/checkout@v3
-      - uses: wangyoucao577/go-release-action@v1.37
+      - uses: actions/checkout@v7
+      - uses: wangyoucao577/go-release-action@v1.55
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           goos: ${{ matrix.goos }}
@@ -49,21 +49,21 @@ jobs:
       DOCKER_CLI_EXPERIMENTAL: enabled
       VERSION: ${{ needs.extract-version.outputs.VERSION }}
     steps:
-      - uses: actions/checkout@v3
+      - uses: actions/checkout@v7
       - name: Login to GitHub Container Registry
-        uses: docker/login-action@v2
+        uses: docker/login-action@v4
         with:
           registry: ${{ env.DOCKER_REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Extract metadata for Docker
         id: meta
-        uses: docker/metadata-action@v4
+        uses: docker/metadata-action@v6
         with:
           images: ${{ env.DOCKER_REGISTRY }}/${{ env.IMAGE_NAME }}
       -
         name: Build and push
-        uses: docker/build-push-action@v4
+        uses: docker/build-push-action@v7
         with:
           context: ./drawer
           push: ${{ github.event_name != 'pull_request' }}

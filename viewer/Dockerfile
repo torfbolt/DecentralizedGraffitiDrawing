@@ -2,10 +2,10 @@
 # docker buildx build --platform=linux/amd64,linux/arm64 -t ramirond/graffiti:rp --push .
 
 
-FROM python:slim-buster
+FROM python:slim-bookworm
 
 RUN apt-get update
-RUN apt-get install libgl1-mesa-glx libglib2.0-0 -y
+RUN apt-get install libgl1 libglib2.0-0 -y
 
 COPY requirements.txt /graffiti/
 RUN pip install --no-cache-dir -r /graffiti/requirements.txt

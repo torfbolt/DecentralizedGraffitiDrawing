@@ -15,14 +15,14 @@ jobs:
 
     steps:
       - name: Check out source code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v7
       - name: Setup
-        uses: actions/setup-go@v4
+        uses: actions/setup-go@v7
       - name: Build
         working-directory: ./drawer
         run: env GOARCH=${{ matrix.goarch }} go build .
       - name: Upload artifacts
-        uses: actions/upload-artifact@v3
+        uses: actions/upload-artifact@v7
         with:
           name: build-artifacts-${{ matrix.os }}_${{ matrix.goarch }}
           path: |
