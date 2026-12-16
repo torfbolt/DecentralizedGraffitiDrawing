@@ -24,7 +24,7 @@ y_offset = None
 
 
 def init(config_file):
-    global cfg, img, x_offset, y_offset, static_draw, transparent_pixels
+    global cfg, img, x_offset, y_offset, static_draw, transparent_pixels, white_pixels
     config = configparser.ConfigParser()
     config.read(config_file)
     cfg = config['GraffitiConfig']

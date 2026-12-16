@@ -2,3 +2,5 @@ drawer/drawer
 drawer/drawer.exe
 viewer/__pycache__/
 viewer/graffiti.json
+__pycache__/
+.pytest_cache/

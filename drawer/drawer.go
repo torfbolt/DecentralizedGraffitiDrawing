@@ -698,14 +698,16 @@ func main() {
 			log.Printf("WARNING: Failed to create input watcher for file, reverting to cron updates: %s", err)
 			cron.Every(UpdateInputTime).Seconds().Do(updateInput)
 		} else {
-			go writeWatcher(watcher)
+			defer watcher.Close()
 			err = watcher.Add(InputURL)
 			if err != nil {
-				log.Fatalf("ERROR adding InputFile %s to watcher: %s", InputURL, err)
+				log.Printf("WARNING: Failed to watch input file %s, reverting to cron updates: %s", InputURL, err)
+				cron.Every(UpdateInputTime).Seconds().Do(updateInput)
+			} else {
+				go writeWatcher(watcher)
+				log.Printf("File Watcher on %s installed.\n", InputURL)
 			}
 		}
-		defer watcher.Close()
-		log.Printf("File Watcher on %s installed.\n", InputURL)
 	}
 
 	cron.Every(UpdateWallTime).Seconds().Do(fetchGraffitiWall)
