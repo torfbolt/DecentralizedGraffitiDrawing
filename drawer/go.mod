@@ -6,7 +6,6 @@ require (
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-co-op/gocron v1.37.0
 	github.com/gregjones/httpcache v0.0.0-20190611155906-901d90724c79
-	github.com/jmcvetta/randutil v0.0.0-20150817122601-2bb1b664bcff
 	github.com/namsral/flag v1.7.4-pre
 	github.com/prometheus/client_golang v1.25.0
 )

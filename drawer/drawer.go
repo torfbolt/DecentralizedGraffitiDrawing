@@ -21,7 +21,6 @@ import (
 	"github.com/fsnotify/fsnotify"
 	"github.com/go-co-op/gocron"
 	"github.com/gregjones/httpcache"
-	"github.com/jmcvetta/randutil"
 	"github.com/namsral/flag"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promauto"
@@ -105,6 +104,7 @@ var (
 	MetricsAddress  string
 	MyValidators    string
 	EnergyWeighted  bool
+	showVersion     bool
 
 	// Internal vars
 	wallCache    *GraffitiWall
@@ -113,6 +113,7 @@ var (
 	httpClient   *http.Client
 	dataChanged  bool
 	myValidators []uint
+	rng          *rand.Rand
 
 	// Prometheus stats
 	promRPLTotalPixels = promauto.NewGaugeVec(
@@ -216,8 +217,6 @@ func guessCurrentSlot() uint {
 }
 
 func init() {
-	fmt.Printf("\n   +--------------------------+\n  /** Graffiti Wall Drawer **/\n +--------------------------+\n\nMade with passion by BenV and RamiRond.\n\n")
-
 	flag.StringVar(&OutputFile, "output_file", "/graffiti/graffiti.txt", "File to write graffiti output to. Will be overwritten!")
 	flag.StringVar(&InputURL, "input_url", "/graffiti/imagedata.json", "URL or path to file to source pixeldata from")
 	flag.StringVar(&ConsensusClient, "consensus_client", "", "teku, nimbus, lighthouse, prysm")
@@ -231,8 +230,12 @@ func init() {
 	flag.BoolVar(&MetricsEnabled, "metrics_enabled", true, "Enable metrics server")
 	flag.StringVar(&MetricsAddress, "metrics_address", ":9106", " Metrics listen [address]:port")
 	flag.BoolVar(&EnergyWeighted, "energy_weighted", true, "When enabled use a weighted random based on pixel 'energy'. Whiter pixels get slightly less weight than darker pixels.")
-	showVersion := false
 	flag.BoolVar(&showVersion, "version", false, "Print the version and exit")
+}
+
+func setup() {
+	fmt.Printf("\n   +--------------------------+\n  /** Graffiti Wall Drawer **/\n +--------------------------+\n\nMade with passion by BenV and RamiRond.\n\n")
+
 	flag.Parse()
 
 	if showVersion {
@@ -240,7 +243,7 @@ func init() {
 		os.Exit(0)
 	}
 
-	rand.Seed(time.Now().UnixNano())
+	rng = rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	// Sanity
 	ccre := regexp.MustCompile(`^(teku|nimbus|lighthouse|prysm)$`)
@@ -360,13 +363,74 @@ func init() {
 	}
 }
 
-func isMyValidator(index uint) bool {
-	for _, i := range myValidators {
+func isMyValidator(index uint, validators []uint) bool {
+	for _, i := range validators {
 		if i == index {
 			return true
 		}
 	}
 	return false
+}
+
+type TodoStats struct {
+	Todo               []DrawerPixel
+	Completed          int
+	Skipped            int
+	Wrong              int
+	TotalWhite         int
+	TodoWhite          int
+	PixelsPerDayGlobal int
+	PixelsPerDayRPL    int
+	MyPixels           map[string]uint
+}
+
+func computeTodo(curSlot uint, wall []GraffitiWallPixel, input []InputPixel, myValidators []uint) TodoStats {
+	stats := TodoStats{MyPixels: make(map[string]uint)}
+
+	wallCheck := make(map[string]*GraffitiWallPixel)
+	for i := range wall {
+		pixel := wall[i]
+		wallCheck[fmt.Sprintf("%03d:%03d", pixel.X, pixel.Y)] = &pixel
+		if pixel.Slot >= (curSlot - 7200) {
+			stats.PixelsPerDayGlobal++
+		}
+	}
+
+	pcre := regexp.MustCompile(`^[a-f0-9]{6}$`)
+	for i := range input {
+		ipixel := input[i]
+		ipixel.Color = strings.TrimSpace(strings.ToLower(ipixel.Color))
+		if ipixel.X > 999 || ipixel.Y > 999 || !pcre.MatchString(ipixel.Color) {
+			log.Printf("WARNING: Input json has invalid pixel: %d,%d %s - skipping!\n", ipixel.X, ipixel.Y, ipixel.Color)
+			continue
+		}
+		checkIdx := fmt.Sprintf("%03d:%03d", ipixel.X, ipixel.Y)
+		if ipixel.Color == "ffffff" {
+			stats.TotalWhite++
+		}
+		if wallCheck[checkIdx] == nil && ipixel.Color == "ffffff" {
+			stats.TodoWhite++
+			stats.Skipped++
+		} else if wallCheck[checkIdx] != nil && strings.ToLower(wallCheck[checkIdx].Color) == ipixel.Color {
+			stats.Completed++
+			if wallCheck[checkIdx].Slot >= (curSlot - 7200) {
+				stats.PixelsPerDayRPL++
+			}
+			if isMyValidator(wallCheck[checkIdx].Validator, myValidators) {
+				vIdx := fmt.Sprintf("%d", wallCheck[checkIdx].Validator)
+				if _, ok := stats.MyPixels[vIdx]; !ok {
+					stats.MyPixels[vIdx] = 0
+				}
+				stats.MyPixels[vIdx]++
+			}
+		} else {
+			if wallCheck[checkIdx] != nil && strings.ToLower(wallCheck[checkIdx].Color) != ipixel.Color {
+				stats.Wrong++
+			}
+			stats.Todo = append(stats.Todo, ipixel.toDrawerPixel())
+		}
+	}
+	return stats
 }
 
 func updateInput() bool {
@@ -416,79 +480,21 @@ func updateGraffiti() bool {
 		dataChanged = false
 		todoPixels = &DrawerData{}
 
-		// Make a lookup dict for walldata
-		curSlot := guessCurrentSlot()
-		pixelsPerDayGlobal := 0
-		wallCheck := make(map[string]*GraffitiWallPixel)
-		for _, p := range wallCache.Data {
-			pixel := p // get a unique pointer, thanks go
-			wallCheck[fmt.Sprintf("%03d:%03d", pixel.X, pixel.Y)] = &pixel
-			if pixel.Slot >= (curSlot - 7200) {
-				pixelsPerDayGlobal++
-			}
-		}
-
-		completed := 0
-		skipped := 0
-		wrong := 0
-		pixelsPerDayRPL := 0
-		totalWhite := 0
-		todoWhite := 0
-		myPixels := make(map[string]uint) // val idx -> pixels
-		pcre := regexp.MustCompile(`^[a-f0-9]{6}$`)
-		for _, ipixel := range inputCache.Data {
-			// Is this ipixel sane?
-			ipixel.Color = strings.TrimSpace(strings.ToLower(ipixel.Color))
-			if ipixel.X > 999 || ipixel.Y > 999 || !pcre.MatchString(ipixel.Color) {
-				log.Printf("WARNING: Input json has invalid pixel: %d,%d %s - skipping!\n", ipixel.X, ipixel.Y, ipixel.Color)
-				continue
-			}
-			// Is it already drawn?
-			checkIdx := fmt.Sprintf("%03d:%03d", ipixel.X, ipixel.Y)
-			// White ipixels can be skipped, so empty entries are OK for them
-			if ipixel.Color == "ffffff" {
-				totalWhite++
-			}
-			if wallCheck[checkIdx] == nil && ipixel.Color == "ffffff" {
-				// White ipixel, no need to draw
-				todoWhite++
-				skipped++
-			} else if wallCheck[checkIdx] != nil && strings.ToLower(wallCheck[checkIdx].Color) == ipixel.Color {
-				completed++
-				// Speed Stats
-				if wallCheck[checkIdx].Slot >= (curSlot - 7200) {
-					pixelsPerDayRPL++
-				} else {
-					// log.Printf("Pixel %s was drawn %07d slots ago [curslot %d vs %07d of this pixel]\n", checkIdx, curSlot - wallCheck[checkIdx].Slot, curSlot, wallCheck[checkIdx].Slot)
-				}
-				// Did we draw this?
-				if isMyValidator(wallCheck[checkIdx].Validator) {
-					vIdx := fmt.Sprintf("%d", wallCheck[checkIdx].Validator)
-					if _, ok := myPixels[vIdx]; !ok {
-						myPixels[vIdx] = 0
-					}
-					myPixels[vIdx]++
-				}
-			} else {
-				if wallCheck[checkIdx] != nil && strings.ToLower(wallCheck[checkIdx].Color) != ipixel.Color {
-					wrong++
-				}
-				todoPixels.Data = append(todoPixels.Data, ipixel.toDrawerPixel())
-			}
-		}
+		stats := computeTodo(guessCurrentSlot(), wallCache.Data, inputCache.Data, myValidators)
+		todoPixels.Data = stats.Todo
 		if MetricsEnabled {
-			promRPLTotalPixels.WithLabelValues("Normal").Set(float64(len(inputCache.Data) - totalWhite))
-			promRPLTotalPixels.WithLabelValues("White").Set(float64(totalWhite))
-			promRPLTODOPixels.WithLabelValues("Normal").Set(float64(len(todoPixels.Data) - wrong))
-			promRPLTODOPixels.WithLabelValues("White").Set(float64(todoWhite))
-			promRPLTODOPixels.WithLabelValues("Fix").Set(float64(wrong))
-			promRPLDrawSpeed.WithLabelValues("RPL").Set(float64(pixelsPerDayRPL))
-			promRPLDrawSpeed.WithLabelValues("Global").Set(float64(pixelsPerDayGlobal))
-			for vIdx, val := range myPixels {
+			promRPLTotalPixels.WithLabelValues("Normal").Set(float64(len(inputCache.Data) - stats.TotalWhite))
+			promRPLTotalPixels.WithLabelValues("White").Set(float64(stats.TotalWhite))
+			promRPLTODOPixels.WithLabelValues("Normal").Set(float64(len(todoPixels.Data) - stats.Wrong))
+			promRPLTODOPixels.WithLabelValues("White").Set(float64(stats.TodoWhite))
+			promRPLTODOPixels.WithLabelValues("Fix").Set(float64(stats.Wrong))
+			promRPLDrawSpeed.WithLabelValues("RPL").Set(float64(stats.PixelsPerDayRPL))
+			promRPLDrawSpeed.WithLabelValues("Global").Set(float64(stats.PixelsPerDayGlobal))
+			for vIdx, val := range stats.MyPixels {
 				promRPLMyPixels.WithLabelValues(vIdx).Set(float64(val))
 			}
 		}
-		log.Printf("STATUS: TODO %d pixel(s) [%d wrong to fix], %d already painted, %d skipped/ignored since they're white!\n", len(todoPixels.Data), wrong, completed, skipped)
+		log.Printf("STATUS: TODO %d pixel(s) [%d wrong to fix], %d already painted, %d skipped/ignored since they're white!\n", len(todoPixels.Data), stats.Wrong, stats.Completed, stats.Skipped)
 		inputCache = nil // done with it
 	}
 
@@ -502,7 +508,7 @@ func updateGraffiti() bool {
 		return false
 	}
 
-	pixel := getRandomPixel()
+	pixel := getRandomPixel(todoPixels.Data, EnergyWeighted, rng)
 	log.Printf(" * Randomly selected todo pixel: [%d,%d] #%s (priority group %d)\n", pixel.X, pixel.Y, pixel.Color, pixel.Prio)
 
 	// Format graffiti and send it out
@@ -514,41 +520,41 @@ func updateGraffiti() bool {
 	return writeGraffiti(graffiti)
 }
 
-func getRandomPixel() DrawerPixel {
+func getRandomPixel(data []DrawerPixel, energyWeighted bool, r *rand.Rand) DrawerPixel {
 	// Prio = 0 is highest, MAX_UINT is lowest, so sort todo array by prio and grab one of the first set
-	sort.Slice(todoPixels.Data, func(i, j int) bool {
-		return todoPixels.Data[i].Prio < todoPixels.Data[j].Prio
+	sort.Slice(data, func(i, j int) bool {
+		return data[i].Prio < data[j].Prio
 	})
 
 	// grab a random pixel from the minprio set, minprio should be at the start, so see how many we got
-	targetPrio := todoPixels.Data[0].Prio
+	targetPrio := data[0].Prio
 	var nextSetIndex int
-	for nextSetIndex = 0; nextSetIndex < len(todoPixels.Data) && targetPrio == todoPixels.Data[nextSetIndex].Prio; nextSetIndex++ {
+	for nextSetIndex = 0; nextSetIndex < len(data) && targetPrio == data[nextSetIndex].Prio; nextSetIndex++ {
 	}
 
-	var pixel DrawerPixel
-
-	if EnergyWeighted {
-		// Do a weighted random based on pixel energy (closer to white = less preferable)
-		choices := make([]randutil.Choice, 0, nextSetIndex)
-		for i := 0; i < nextSetIndex; i++ {
-			energy := color2Energy(todoPixels.Data[i].Color)
-			weight := 195075 + 1 - energy
-			choices = append(choices, randutil.Choice{Weight: int(weight), Item: todoPixels.Data[i]})
-		}
-
-		wpixel, err := randutil.WeightedChoice(choices)
-		if err != nil {
-			index := rand.Intn(nextSetIndex)
-			pixel = todoPixels.Data[index]
-		} else {
-			pixel = wpixel.Item.(DrawerPixel)
-		}
-	} else {
-		index := rand.Intn(nextSetIndex)
-		pixel = todoPixels.Data[index]
+	if !energyWeighted {
+		return data[r.Intn(nextSetIndex)]
 	}
-	return pixel
+
+	// Do a weighted random based on pixel energy (closer to white = less preferable)
+	weights := make([]int64, nextSetIndex)
+	var total int64
+	for i := 0; i < nextSetIndex; i++ {
+		weights[i] = int64(195075 + 1 - color2Energy(data[i].Color))
+		total += weights[i]
+	}
+	if total <= 0 {
+		return data[r.Intn(nextSetIndex)]
+	}
+	pick := r.Int63n(total)
+	var acc int64
+	for i := 0; i < nextSetIndex; i++ {
+		acc += weights[i]
+		if pick < acc {
+			return data[i]
+		}
+	}
+	return data[nextSetIndex-1]
 }
 
 func color2Energy(color string) uint {
@@ -673,6 +679,7 @@ func writeWatcher(watcher *fsnotify.Watcher) {
 }
 
 func main() {
+	setup()
 
 	sigs := make(chan os.Signal, 1)
 	signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
