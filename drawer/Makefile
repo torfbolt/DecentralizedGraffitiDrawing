@@ -1,11 +1,11 @@
+VERSION ?= dev
+
 drawer: drawer.go
 	go mod download
-	go build -ldflags="-s -w" -o drawer drawer.go
+	go build -ldflags="-s -w -X main.Version=$(VERSION)" -o drawer drawer.go
 
 docker:
-	docker build -f Dockerfile -t graffiti-drawer:latest .
+	docker build -f Dockerfile --build-arg VERSION=$(VERSION) -t graffiti-drawer:latest .
 
 modtidy:
-	docker run --rm -v $(PWD):/go/src golang:1.19-alpine sh -c "cd /go/src ; go mod tidy -v"
-
-
+	docker run --rm -v $(PWD):/go/src golang:1.26-alpine sh -c "cd /go/src ; go mod tidy -v"

@@ -1,5 +1,7 @@
 FROM golang:1.26-alpine AS builder
 
+ARG VERSION=dev
+
 RUN apk update && apk add --no-cache git ca-certificates && update-ca-certificates
 
 ENV USER=rpl
@@ -19,7 +21,7 @@ COPY . .
 
 ENV CGO_ENABLED=0
 RUN go mod download
-RUN go build -ldflags="-w -s" -o /go/bin/drawer
+RUN go build -ldflags="-w -s -X main.Version=${VERSION}" -o /go/bin/drawer
 
 FROM scratch
 

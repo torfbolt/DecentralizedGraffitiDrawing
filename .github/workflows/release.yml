@@ -39,6 +39,7 @@ jobs:
           md5sum: false
           project_path: "./drawer"
           binary_name: "drawer"
+          ldflags: "-X main.Version=${{ env.RELEASE_TAG }}"
           extra_files: doc examples rocketpool viewer README.md
           asset_name: '${{ env.REPOSITORY_NAME }}-${{ env.RELEASE_TAG }}-${{ env.OS_NAME }}-${{ matrix.goarch }}'
 

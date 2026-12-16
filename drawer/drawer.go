@@ -89,6 +89,7 @@ func (i *InputPixel) toDrawerPixel() DrawerPixel {
 }
 
 var (
+	Version         = "dev"
 	OutputFile      string
 	InputURL        string
 	InputIsURL      bool
@@ -192,7 +193,7 @@ func getJson(url string, target interface{}) error {
 func fetchGraffitiWall() bool {
 	newWallCache := &GraffitiWall{}
 
-	err := getJson(BeaconURL + "/graffitiwall?startSlot=0", newWallCache)
+	err := getJson(BeaconURL+"/graffitiwall?startSlot=0", newWallCache)
 	if err != nil {
 		log.Printf("WARNING: Error fetching beaconcha.in graffitiwall: %s\n", err)
 		return false
@@ -230,7 +231,14 @@ func init() {
 	flag.BoolVar(&MetricsEnabled, "metrics_enabled", true, "Enable metrics server")
 	flag.StringVar(&MetricsAddress, "metrics_address", ":9106", " Metrics listen [address]:port")
 	flag.BoolVar(&EnergyWeighted, "energy_weighted", true, "When enabled use a weighted random based on pixel 'energy'. Whiter pixels get slightly less weight than darker pixels.")
+	showVersion := false
+	flag.BoolVar(&showVersion, "version", false, "Print the version and exit")
 	flag.Parse()
+
+	if showVersion {
+		fmt.Println("drawer " + Version)
+		os.Exit(0)
+	}
 
 	rand.Seed(time.Now().UnixNano())
 
@@ -295,7 +303,7 @@ func init() {
 					log.Fatalf("ERROR: Supplied validator pubkey input %s is not something we can handle at the moment, expecting 0x<40 hex chars>, e.g. 0xD33526068D116cE69F19A9ee46F0bd304F21A51f\n", val)
 				}
 				validators := &ValidatorLookup{}
-				lookupURL := fmt.Sprintf(BeaconURL + "/validator/eth1/%s", val)
+				lookupURL := fmt.Sprintf(BeaconURL+"/validator/eth1/%s", val)
 				log.Printf("My Validator supplied pubkey %s, looking up...", val)
 				err := getJson(lookupURL, &validators)
 				if err != nil {
