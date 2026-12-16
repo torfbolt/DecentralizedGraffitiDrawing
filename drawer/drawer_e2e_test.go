@@ -16,6 +16,9 @@ import (
 func buildDrawer(t *testing.T) string {
 	t.Helper()
 	bin := filepath.Join(t.TempDir(), "drawer")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	buildCtx, buildCancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer buildCancel()
 	build := exec.CommandContext(buildCtx, "go", "build", "-o", bin, ".")
