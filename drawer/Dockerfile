@@ -1,4 +1,4 @@
-FROM golang:1.26-alpine AS builder
+FROM public.ecr.aws/docker/library/golang:1.26-alpine AS builder
 
 ARG VERSION=dev
 
